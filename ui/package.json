@@ -11,6 +11,7 @@
     "test": "vitest run && node scripts/test-composition.mjs",
     "test:legacy": "node legacy/build.cjs && node legacy/regression.cjs && node legacy/vector-regression.cjs && node legacy/mocap-regression.cjs",
     "check": "tsc --noEmit",
+    "test:mocap-e2e": "node scripts/mocap-e2e.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "@webgpu/types": "0.1.74",
     "esbuild": "0.28.2",
     "jsdom": "31.0.1",
+    "playwright-core": "^1.66.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.0"
