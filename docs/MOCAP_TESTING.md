@@ -9,7 +9,10 @@ Popai Animator is the user's own animation app (Tauri desktop app, React + a Jav
 1. **Import Moho rig…** reads a `.popairig` file exported from Moho and makes a bone layer with the same pose.
 2. **Load video…** puts a reference video under the rig.
 3. **Track body (AI)** runs a YOLO pose model (bundled, `ui/public/models/popai_pose.onnx`) through onnxruntime-web (WebAssembly) and tracks 15 joints. **Add point** plus **Track points →** tracks the user's own points.
-4. **Link selected bones** links each bone to the nearest tracked point. **Aim** turns the bone toward the point; **Move** makes the bone follow it.
+4. Linking bones to the video:
+   - **Click to link:** click a bone on the rig, then click the spot on the video it should follow. A new point is created there, or an existing dot is reused. Pins and zero-length bones need one click and follow the spot. Bones with length point at the spot: they need one click if their parent is already linked (they chain from the parent's point), otherwise a second click for where the bone starts. Esc finishes.
+   - **Link selected bones** links each selected bone to the nearest tracked point.
+   - **Aim** turns the bone toward the point; **Move** makes the bone follow it.
 5. **Bake to keys** writes ordinary bone keys, which can be undone and edited on the timeline.
 6. **Export to Moho…** writes a `.popaianim` file. In Moho, the **Popai Mocap** tool (`Popai_Mocap.lua` v2.1) has **Export rig…** and **Import animation…**.
 
@@ -52,7 +55,7 @@ The script does five things:
 1. Checks git, Node 20+, npm and Edge. ffmpeg is optional and is used to convert unplayable videos.
 2. Updates the repo on the mocap branch.
 3. Runs `npm ci`, `npm test`, `npm run test:legacy` (including 11 mocap maths checks) and `npm run build`.
-4. Runs `ui/scripts/mocap-e2e.mjs` in **Microsoft Edge**, which is the same engine as the desktop app's WebView2. It runs the whole flow: rig import → video → Track body (AI) → Track points → Link → Bake → Undo/Redo → Export → project save.
+4. Runs `ui/scripts/mocap-e2e.mjs` in **Microsoft Edge**, which is the same engine as the desktop app's WebView2. It runs the whole flow: rig import → video → Track body (AI) → Track points → Link selected bones → Click to link (real mouse clicks) → Bake → Undo/Redo → Export → project save.
 5. Checks the installed desktop app and the Moho script.
 
 Everything lands in **`ui\test-results\mocap\`**:
@@ -63,6 +66,7 @@ Everything lands in **`ui\test-results\mocap\`**:
 
 ## Step 3: Look at the results
 
+- **`2b-click-link.png`:** the yellow banner, the picked bone highlighted and the new dots.
 - **`2-tracked.png`:** the coloured dots should sit on the person's head, shoulders, elbows, hands, hips, knees and feet. Say whether they do.
 - **`3-baked.png`:** the rig's bones should be posed, with keys on the timeline.
 - **`report.json`:** note `timings.secondsPerFrame` (AI speed on this PC) and any `console` errors.
@@ -73,7 +77,13 @@ Everything lands in **`ui\test-results\mocap\`**:
 2. **Load:** Quick blank → Mocap tab → **Import Moho rig…** → **Load video…**
 3. **Track:** run **Track body (AI)**. The status line should count frames, and dots should appear on the person.
 4. **Add a point:** click **Add point**, click the video, then **Track points →**.
-5. **Link:** select the bones with the Select bone tool, then click **Link selected bones** and look at the links list. Then **Bake to keys** and press play: the rig should move.
+5. **Click to link:**
+   - Click **Click to link**. A yellow banner appears on the stage.
+   - Click the upper-arm bone, then the elbow on the video. You'll be asked where the bone starts: click the shoulder.
+   - Click the forearm bone, then the hand. This needs only one click, because the forearm chains from the elbow.
+   - Press Esc. The links list should show both bones.
+   - Click **Track points →**. The new dots should follow the arm through the video.
+   - Then **Bake to keys** and press play: the rig should move.
 6. **Export:** click **Export to Moho…**. A Save dialog should appear and the `.popaianim` file should save. **Note whether the Save dialog appears.** It hasn't been tested in the desktop app yet.
 
 ## Step 5: Moho round trip (needs the user)
@@ -102,6 +112,7 @@ Mocap test report
 - 3-baked.png: rig posed? <yes/no>
 - AI speed: <secondsPerFrame>
 - Installed app has Mocap tab? <yes/no>  Version: <from SUMMARY>
+- Click to link in the desktop app: <ok / what went wrong>
 - Manual app test (Step 4): <each step ok / what went wrong, exact error text>
 - Export Save dialog in desktop app: <works / error>
 - Moho import (Step 5): <ok / error text / poses match?>
