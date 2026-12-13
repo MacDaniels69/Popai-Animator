@@ -298,7 +298,7 @@ function drawLiquidCluster(ctx, L, R, lc, cl, P) {
   }
   // Colour: the base fill fills the silhouette; Add and Clip members keep their own colours inside it.
   const out = Pool.get(W, H), ox = out.getContext('2d'); reset(ox); ox.clearRect(0, 0, W, H);
-  if (bst.fillOn) { ox.drawImage(sil, 0, 0); ox.globalCompositeOperation = 'source-in'; ox.fillStyle = bst.fill; ox.fillRect(0, 0, W, H); reset(ox); }
+  if (bst.fillOn) { ox.drawImage(sil, 0, 0); ox.globalCompositeOperation = 'source-in'; if (typeof shxFillPaint === 'function' && ['linear','radial'].includes(base.fillType)) { M.set(ox,full); ox.fillStyle=shxFillPaint(ox,L,base,f); const inv=M.inv(full), corners=[[0,0],[W,0],[0,H],[W,H]].map(p=>M.ap(inv,...p)),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);ox.fillRect(Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)); } else { ox.fillStyle = bst.fill; ox.fillRect(0, 0, W, H); } reset(ox); }
   for (const m of cl.members) {
     if (m.liquid === 'sub') continue;
     const st = shapeStyle(L, m, f); if (!st.fillOn && !st.strokeOn) continue;
@@ -317,7 +317,7 @@ function drawLiquidCluster(ctx, L, R, lc, cl, P) {
     const er = Pool.get(W, H), ex = er.getContext('2d'); reset(ex); ex.clearRect(0, 0, W, H); ex.drawImage(sil, 0, 0); ex.globalCompositeOperation = 'destination-in'; for (const [dx, dy] of dirs) ex.drawImage(sil, dx, dy); reset(ex);
     bx2.globalCompositeOperation = 'destination-out'; bx2.drawImage(er, 0, 0); bx2.globalCompositeOperation = 'source-in'; bx2.fillStyle = bst.stroke; bx2.fillRect(0, 0, W, H); reset(bx2); Pool.put(er);
   }
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(out, bx, by); if (band) ctx.drawImage(band, bx, by); ctx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const alpha=ctx.globalAlpha;ctx.globalAlpha=alpha*(bst.fillOpacity??1);ctx.drawImage(out, bx, by);if(band){ctx.globalAlpha=alpha*(bst.strokeOpacity??1);ctx.drawImage(band,bx,by);}ctx.restore();
   Pool.put(sil, out); if (band) Pool.put(band);
 }
 // Blend smoothing on the silhouette canvas, limited to the member's neighbourhood. Large areas are processed at

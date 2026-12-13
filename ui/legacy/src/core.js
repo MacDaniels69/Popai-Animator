@@ -305,7 +305,7 @@ function setKey(ch, f, v, interp) {
     ch.keys.push({ f, v: clone(v), i }); ch.keys.sort((a, b) => a.f - b.f);
   }
 }
-const DISCRETE = (path) => path === 'sw' || path === 'vis' || path === 'vit' || path === 'visible' || path === 'order';
+const DISCRETE = (path) => path === 'sw' || path === 'vis' || path === 'vit' || path === 'visible' || path === 'order' || path === 'shapeOrder';
 let REV = 0; // bumped on every document change (invalidates simulation caches)
 // Moho-style: frame 0 is the setup pose; edits at other frames create keys (auto-key)
 function setVal(o, path, v, f = S.frame, force = false) {

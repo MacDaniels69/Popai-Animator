@@ -177,16 +177,16 @@ function drawVectorContent(ctx,L,R,lc){
   for(const sh of L.shapes){
     const st=shapeStyle(L,sh,f),paths=sh.paths.map(id=>L.paths.find(p=>p.id===id)).filter(Boolean);
     const trace=()=>{ctx.beginPath();for(const p of paths)tracePath(ctx,L,p,P,f,lc);};
-    if(st.fillOn){trace();ctx.fillStyle=st.fill;ctx.fill('evenodd');
+    if(st.fillOn){ctx.save();ctx.globalAlpha*=st.fillOpacity??1;trace();ctx.fillStyle=typeof shxFillPaint==='function'?shxFillPaint(ctx,L,sh,f):st.fill;ctx.fill('evenodd');
       const colored=[...new Set(paths.flatMap(p=>p.pts))].filter(id=>val(L,'pv:'+id+':strength',f)>0);
-      if(colored.length){ctx.save();trace();ctx.clip('evenodd');for(const id of colored){const q=P[id],r=L.pts[id].colorRadius||VEC.colorRadius,col=val(L,'pv:'+id+':color',f),s=clamp(val(L,'pv:'+id+':strength',f),0,1),g=ctx.createRadialGradient(...q,0,...q,r);g.addColorStop(0,col);g.addColorStop(1,col+'00');ctx.save();ctx.globalAlpha*=s;ctx.fillStyle=g;ctx.fillRect(q[0]-r,q[1]-r,2*r,2*r);ctx.restore();}ctx.restore();}
+      if(colored.length){ctx.save();trace();ctx.clip('evenodd');for(const id of colored){const q=P[id],r=L.pts[id].colorRadius||VEC.colorRadius,col=val(L,'pv:'+id+':color',f),s=clamp(val(L,'pv:'+id+':strength',f),0,1),g=ctx.createRadialGradient(...q,0,...q,r);g.addColorStop(0,col);g.addColorStop(1,col+'00');ctx.save();ctx.globalAlpha*=s;ctx.fillStyle=g;ctx.fillRect(q[0]-r,q[1]-r,2*r,2*r);ctx.restore();}ctx.restore();}ctx.restore();
     }
-    if(st.strokeOn&&st.width>0)for(const p of paths){
+    if(st.strokeOn&&st.width>0)for(const p of paths){ctx.save();ctx.globalAlpha*=st.strokeOpacity??1;
       const special=p.profile||['start','end'].some(k=>L.ch['curve:'+p.id+':'+k])||p.start||p.end!==undefined&&p.end!==1||Object.keys(p).some(k=>k.startsWith('hide_')&&p[k])||Object.keys(L.ch).some(k=>k.startsWith('curve:'+p.id+':hide_'))||p.pts.some(id=>['width','alpha','strength'].some(k=>(L.pts[id][k]!==undefined&&L.pts[id][k]!==({width:1,alpha:1,strength:0}[k]))||L.ch['pv:'+id+':'+k]));
-      if(!special){ctx.beginPath();tracePath(ctx,L,p,P,f,lc);ctx.lineWidth=st.width;ctx.strokeStyle=st.stroke;ctx.stroke();continue;}
+      if(!special){ctx.beginPath();tracePath(ctx,L,p,P,f,lc);ctx.lineWidth=st.width;ctx.strokeStyle=st.stroke;ctx.stroke();ctx.restore();continue;}
       const pieces=vectorStrokePieces(L,p,P,f,lc);ctx.save();
       // A clipped collection of short rounded strokes supports variable width, color and exposure.
-      const opacity=ctx.globalAlpha;for(const v of pieces){if(v.width<=0||v.alpha<=0)continue;ctx.globalAlpha=opacity*v.alpha;ctx.lineWidth=Math.min(10000,st.width*v.width);ctx.strokeStyle=v.strength?mixColor(st.stroke,v.color,v.strength):st.stroke;ctx.beginPath();ctx.moveTo(...v.a);ctx.lineTo(...v.b);ctx.stroke();}ctx.restore();
+      const opacity=ctx.globalAlpha;for(const v of pieces){if(v.width<=0||v.alpha<=0)continue;ctx.globalAlpha=opacity*v.alpha;ctx.lineWidth=Math.min(10000,st.width*v.width);ctx.strokeStyle=v.strength?mixColor(st.stroke,v.color,v.strength):st.stroke;ctx.beginPath();ctx.moveTo(...v.a);ctx.lineTo(...v.b);ctx.stroke();}ctx.restore();ctx.restore();
     }
   }
 }

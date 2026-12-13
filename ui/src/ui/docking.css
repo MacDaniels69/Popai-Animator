@@ -1,0 +1,263 @@
+/* Panel docking styles (restored from the 0.4.1 build). */
+.docking-app {
+  grid-template-rows: 28px 0px 34px minmax(160px, 1fr) 4px var(
+      --dock-bottom,
+      210px
+    ) 22px !important;
+}
+.docking-main {
+  position: relative;
+  grid-template-columns: var(--dock-left, 72px) minmax(120px, 1fr) var(
+      --dock-right,
+      330px
+    ) !important;
+}
+.dock-width-grip {
+  cursor: col-resize;
+  z-index: 8;
+  touch-action: none;
+  width: 4px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.dock-width-grip.left {
+  left: var(--dock-left, 68px);
+}
+.dock-width-grip.right {
+  right: var(--dock-right, 330px);
+}
+.dock-width-grip:hover,
+.dock-width-grip:focus {
+  background: var(--acc);
+}
+.dock-slot {
+  background: var(--panel);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+#dock-bottom {
+  flex-direction: row;
+  grid-row: 6;
+  gap: 3px;
+  min-height: 0;
+  display: flex;
+}
+#dock-bottom[hidden],
+.dock-frame[hidden] {
+  display: none !important;
+}
+.dock-frame {
+  border: 1px solid var(--line);
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.dock-title {
+  border-bottom: 1px solid var(--line);
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+  background: #171b23;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 4px;
+  display: flex;
+}
+.dock-title > span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  color: var(--dim);
+  cursor: grab;
+  flex: 1;
+  font-size: 10px;
+  overflow: hidden;
+}
+.dock-title select {
+  width: 55px;
+  height: 19px;
+  padding: 0;
+  font-size: 9px;
+}
+.dock-frame > #toolbar {
+  border: 0;
+  flex: 1;
+  grid-template-columns: repeat(auto-fit, 30px);
+  width: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+}
+.dock-frame > #toolbar .tg {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+}
+.dock-frame > #layersPanel,
+.dock-frame > #sidePanel,
+.dock-frame > #timeline {
+  flex: 1;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.dock-slot:has(> .dock-frame[data-panel="sidePanel"])
+  > .dock-frame[data-panel="layersPanel"] {
+  flex: 0 0 var(--lyh, 250px);
+  max-height: 70%;
+}
+.dock-slot > .hsplit {
+  flex: none;
+}
+#dock-left > .dock-frame[data-panel="toolbar"] {
+  flex: 1;
+}
+#dock-left:has(> .dock-frame[data-panel="toolbar"]:only-child) .dock-title {
+  flex-wrap: wrap;
+  justify-content: center;
+  height: 42px;
+  min-height: 42px;
+}
+#dock-left:has(> .dock-frame[data-panel="toolbar"]:only-child)
+  .dock-title
+  > span {
+  text-align: center;
+  flex-basis: 100%;
+}
+#dock-floating {
+  pointer-events: none;
+  z-index: 40;
+  position: fixed;
+  inset: 0;
+}
+.dock-frame.floating {
+  pointer-events: auto;
+  resize: both;
+  background: var(--panel);
+  border-color: var(--line2);
+  border-radius: 6px;
+  min-width: 140px;
+  max-width: calc(100vw - 8px);
+  min-height: 100px;
+  max-height: calc(100vh - 75px);
+  position: absolute;
+  box-shadow: 0 12px 40px #0009;
+}
+.dock-frame.floating:focus-within {
+  z-index: 2;
+  border-color: var(--acc);
+}
+.dock-targets {
+  z-index: 100;
+  pointer-events: none;
+  display: none;
+  position: fixed;
+  inset: 70px 0 0;
+}
+.dock-targets.show {
+  display: block;
+}
+.dock-targets > div {
+  border: 2px dashed var(--acc);
+  color: #fff;
+  background: #ff8a3d22;
+  border-radius: 8px;
+  justify-content: center;
+  align-items: center;
+  font-weight: 600;
+  display: flex;
+  position: absolute;
+}
+.dock-targets > [data-dock-target="left"] {
+  width: 95px;
+  height: 55%;
+  top: 15%;
+  left: 12px;
+}
+.dock-targets > [data-dock-target="right"] {
+  width: 95px;
+  height: 55%;
+  top: 15%;
+  right: 12px;
+}
+.dock-targets > [data-dock-target="bottom"] {
+  height: 80px;
+  bottom: 10px;
+  left: 25%;
+  right: 25%;
+}
+.dock-targets > .over {
+  background: #ff8a3d66;
+  border-style: solid;
+}
+.composition-open #dock-left,
+.composition-open #right,
+.composition-open #dock-bottom,
+.composition-open #dock-floating,
+.composition-open #tsplit {
+  display: none !important;
+}
+.composition-open.docking-app {
+  grid-template-rows: 28px minmax(100px, 1fr) 22px !important;
+}
+.shape-list {
+  flex-direction: column;
+  grid-column: 1/-1;
+  gap: 2px;
+  max-height: 160px;
+  display: flex;
+  overflow: auto;
+}
+.shape-list button {
+  text-align: left;
+  align-items: center;
+  gap: 6px;
+  min-height: 23px;
+  display: flex;
+}
+.shape-list button.on {
+  border-color: var(--acc);
+  background: var(--sel2);
+}
+.shape-override {
+  color: var(--dim);
+  font-size: 10px;
+}
+.style-definitions {
+  color: var(--dim);
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  display: flex;
+}
+.docking-app > #menubar {
+  grid-row: 1;
+}
+.docking-app > #toolopts {
+  grid-row: 3;
+}
+.docking-app > #main {
+  grid-row: 4;
+}
+.docking-app > #tsplit {
+  grid-row: 5;
+}
+.docking-app > .platform-status {
+  grid-row: 7;
+}
+.composition-open.docking-app > .platform-status {
+  grid-row: 3;
+}
+.composition-open.docking-app > #composition-workspace {
+  grid-row: 2;
+}

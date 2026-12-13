@@ -8,6 +8,9 @@ import { AIComposer } from './AIComposer';
 import { EffectsLab } from './EffectsLab';
 import { UnsavedCloseDialog } from './UnsavedCloseDialog';
 import { CompositionWorkspace } from '../composition/Workspace';
+import { installDocking, type Docking } from './docking';
+import './docking.css';
+declare global { interface Window { PopaiApp?: { requestDraw?: () => void; docking?: Docking } & Record<string, unknown> } }
 function Workspace({engine,onAI,onEffects}:{engine:EngineRuntime;onAI:()=>void;onEffects:()=>void}){
   const state=useSyncExternalStore(engine.subscribe,engine.read);
   const run=(id:string)=>{void Promise.resolve().then(()=>engine.command(id)).catch(error=>engine.showMessage(error instanceof Error?error.message:String(error),true));};
@@ -26,7 +29,8 @@ export function App({engine}:{engine:EngineRuntime}){
   const resolveClose=(allow:boolean)=>{setClosing(false);window.popaiDesktop?.resolveClose?.(allow);};
   useEffect(()=>{let desktop:ReturnType<typeof connectDesktop>|undefined;try{if(window.popaiDesktop)desktop=connectDesktop(engine,window.popaiDesktop);engine.start();setStarted(true);window.__POPAI_READY__=true;}catch(error){setFailure(error instanceof Error?error.message:String(error));}return()=>desktop?.dispose();},[engine]);
   const [workspace,setWorkspace]=useState<'animation'|'composition'>('animation'),[started,setStarted]=useState(false);
+  useEffect(()=>{const app=window.PopaiApp;if(!started||!app||typeof ResizeObserver==='undefined')return;const docking=installDocking(()=>app.requestDraw?.());app.docking=docking;return()=>docking.dispose();},[started]);
   useEffect(()=>{if(started)engine.setCompositionWorkspace(workspace==='composition');},[engine,started,workspace]);
   const tabs=<div className="workspace-tabs" role="tablist" aria-label="Workspace"><button role="tab" aria-selected={workspace==='animation'} onClick={()=>setWorkspace('animation')} title="Draw, rig and animate">Animation</button><button role="tab" aria-selected={workspace==='composition'} disabled={!started} onClick={()=>setWorkspace('composition')} title="Compositing: footage, effects, masks, tracking and precomps">Composition</button></div>;
-  return <><div id="app" className={workspace==='composition'?'composition-open':''}><MenuBar tabs={tabs}/><Workspace engine={engine} onAI={()=>setDialog('ai')} onEffects={()=>setDialog('effects')}/><EditorSurface/><Status engine={engine}/>{started&&<CompositionWorkspace host={engine.compositionHost()} active={workspace==='composition'}/>}</div><EnginePortals/>{dialog==='ai'&&<AIComposer engine={engine} onClose={()=>setDialog(null)}/>} {dialog==='effects'&&<EffectsLab engine={engine} onClose={()=>setDialog(null)}/>} {failure&&<div className="platform-fatal" role="alert"><h2>The editor could not start</h2><p>{failure}</p><p>Your original projects have not been replaced.</p></div>}{closing&&<UnsavedCloseDialog name={engine.read().name} onKeepEditing={()=>resolveClose(false)} onDiscard={()=>resolveClose(true)}/>}</>;
+  return <><div id="app" className={'docking-app'+(workspace==='composition'?' composition-open':'')}><MenuBar tabs={tabs}/><Workspace engine={engine} onAI={()=>setDialog('ai')} onEffects={()=>setDialog('effects')}/><EditorSurface/><Status engine={engine}/>{started&&<CompositionWorkspace host={engine.compositionHost()} active={workspace==='composition'}/>}</div><EnginePortals/>{dialog==='ai'&&<AIComposer engine={engine} onClose={()=>setDialog(null)}/>} {dialog==='effects'&&<EffectsLab engine={engine} onClose={()=>setDialog(null)}/>} {failure&&<div className="platform-fatal" role="alert"><h2>The editor could not start</h2><p>{failure}</p><p>Your original projects have not been replaced.</p></div>}{closing&&<UnsavedCloseDialog name={engine.read().name} onKeepEditing={()=>resolveClose(false)} onDiscard={()=>resolveClose(true)}/>}</>;
 }
