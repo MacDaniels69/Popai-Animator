@@ -325,6 +325,7 @@ svg.ti .af{fill:var(--icoacc)}
 .mc-link{border:1px solid var(--line);border-radius:6px;padding:4px 6px}
 .mc-link label.mc-row{font-size:11px;color:var(--dim)}
 .mc-bone{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-hint{color:#ffd166 !important;display:block !important}
 </style>
 </head>
 <body>
@@ -8310,7 +8311,7 @@ Object.assign(window.PopaiApp,{requestDraw,renderStage,validateProject,shapes:{c
    timeline -> export .popaianim and import it in Moho with the Popai Mocap tool.
    Tracks are stored in video pixels in S.doc.mocap; the video itself is not saved in the project. */
 
-const MC = { video: null, url: '', ready: false, busy: null, stop: false, status: '', armAdd: false, drag: null, hooked: false, ortP: null, grab: null, lb: null, sel: null, pending: -1 };
+const MC = { video: null, url: '', ready: false, busy: null, stop: false, status: '', armAdd: false, drag: null, hooked: false, ortP: null, grab: null, lb: null, sel: null, pending: -1, link: null };
 const MOCAP_BODY = [
   ['head', 'Head', '#ffd166'], ['neck', 'Neck', '#ffd166'], ['hips', 'Hips', '#ffd166'],
   ['l_shoulder', 'L shoulder', '#4dabf7'], ['r_shoulder', 'R shoulder', '#ff6b6b'],
@@ -8565,8 +8566,88 @@ function mocapDrawOverlay(ctx) {
     ctx.lineWidth = (p.id === MC.sel ? 2.5 : 1.5) * dpr; ctx.strokeStyle = '#111'; ctx.stroke();
     if (p.id === MC.sel) { ctx.font = `${11 * dpr}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(p.name, P[0] + 9 * dpr, P[1] - 7 * dpr); }
   }
-  if (MC.armAdd) { ctx.font = `${12 * dpr}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#ffd166'; ctx.fillText('Click the video to place a point', 12 * dpr, 20 * dpr); }
+  if (MC.link) {
+    const L = MC.link;
+    for (const p of L.newPts) { const k = p.k[S.frame]; if (!k) continue; const d = mcV2D(k[0], k[1], m), P = M.ap(V, d[0], d[1]); ctx.beginPath(); ctx.arc(P[0], P[1], 6 * dpr, 0, Math.PI * 2); ctx.fillStyle = p.color; ctx.fill(); ctx.lineWidth = 2 * dpr; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    if (L.bone && B) { const bn = boneScreen(B, true).find((x) => x.id === L.bone); if (bn) { ctx.lineWidth = 6 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,209,102,.85)'; ctx.beginPath(); ctx.moveTo(...bn.base); ctx.lineTo(...bn.tip); ctx.stroke(); } }
+    const msg = mcLinkPrompt(); ctx.font = `600 ${12 * dpr}px Inter, system-ui, sans-serif`; const w = ctx.measureText(msg).width + 16 * dpr;
+    ctx.fillStyle = 'rgba(20,20,24,.85)'; ctx.fillRect(10 * dpr, 40 * dpr, w, 22 * dpr); ctx.fillStyle = '#ffd166'; ctx.fillText(msg, 18 * dpr, 55 * dpr);
+  }
+  if (MC.armAdd) { ctx.font = `${12 * dpr}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#ffd166'; ctx.fillText('Click the video to place a point', 14 * dpr, 55 * dpr); }
   ctx.restore();
+}
+
+// ---------- click-to-link: click a bone, then the spot on the video it should follow ----------
+// MC.link = { stage: 'bone' | 'to' | 'from', bone, to, newPts: [] }
+function mcLinkStart() {
+  if (!mcRig()) return toast('Pick the rig (a bone layer) first', 'err');
+  if (!mcFit()) return toast('Load the video first', 'err');
+  MC.link = MC.link ? null : { stage: 'bone', newPts: [] }; MC.armAdd = false;
+  mcStatus(MC.link ? 'Click a bone on the rig.' : ''); _panelsDirty = true; requestDraw();
+}
+function mcLinkPrompt() {
+  const L = MC.link; if (!L) return '';
+  const B = mcRig(), name = L.bone && B ? (B.bones.find((b) => b.id === L.bone) || {}).name : '';
+  return L.stage === 'bone' ? 'Click a bone on the rig  (Esc to finish)'
+    : L.stage === 'to' ? `Click the spot on the video for “${name}”${mcLinkIsMove(B, L.bone) ? ' to follow' : ' to point at'}  (Shift-click: follow instead)`
+    : `Now click where “${name}” starts on the video`;
+}
+function mcLinkIsMove(B, id) { const b = B && B.bones.find((x) => x.id === id); return !!b && (b.pin || (b.len < 12 && !B.bones.some((x) => x.parent === id))); }
+function mcHitBone(B, sx, sy) {
+  let best = null, bd = 9 * Stage.dpr;
+  for (const x of boneScreen(B, false)) {
+    const [ax, ay] = x.base, [bx, by] = x.tip, vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy;
+    const t = L2 ? clamp(((sx - ax) * vx + (sy - ay) * vy) / L2, 0, 1) : 0, d = Math.hypot(sx - ax - vx * t, sy - ay - vy * t);
+    if (d < bd) { bd = d; best = x.id; }
+  }
+  return best;
+}
+// an existing point under the cursor on this frame, else a new point at that spot (added when the link is made)
+function mcPointAt(m, sx, sy, name) {
+  const V = viewM(), L = MC.link;
+  let best = null, bd = 11 * Stage.dpr;
+  const cand = m.points.map((p) => ({ id: p.id, k: p.k && p.k[S.frame] })).concat(L.newPts.map((p) => ({ id: p.id, k: p.k[S.frame] })));
+  for (const c of cand) { if (!c.k) continue; const d = mcV2D(c.k[0], c.k[1], m), P = M.ap(V, d[0], d[1]), dist = Math.hypot(P[0] - sx, P[1] - sy); if (dist < bd) { bd = dist; best = c.id; } }
+  if (best) return best;
+  const d = M.ap(M.inv(V), sx, sy), uv = mcD2V(d[0], d[1], m), n = m.points.filter((p) => !p.body).length + L.newPts.length;
+  const p = { id: uid('mp'), name: name.slice(0, 60), color: MOCAP_POINT_COLORS[n % MOCAP_POINT_COLORS.length], body: null, k: { [S.frame]: [round(uv[0], 2), round(uv[1], 2)] } };
+  L.newPts.push(p); return p.id;
+}
+function mcLinkClick(e, sx, sy) {
+  const L = MC.link, m = mcGet(), B = mcRig(); if (!B) { MC.link = null; return; }
+  if (L.stage === 'bone') {
+    const id = mcHitBone(B, sx, sy); if (!id) { mcStatus('No bone there — click right on a bone.'); return; }
+    L.bone = id; L.to = null; L.from = null; L.stage = 'to'; L.move = false; S.selBone = id; S.selBones = new Set([id]);
+  } else if (L.stage === 'to') {
+    const b = B.bones.find((x) => x.id === L.bone);
+    L.move = e.shiftKey || mcLinkIsMove(B, L.bone);
+    L.to = mcPointAt(m, sx, sy, b.name + (L.move ? '' : ' tip'));
+    if (L.move) return mcLinkFinish();
+    // chain: aim from the parent's tracked point when this bone starts at the parent's tip
+    const par = b.parent && B.bones.find((x) => x.id === b.parent), pl = par && m.links.find((l) => l.bone === par.id);
+    if (pl && pl.to !== L.to && Math.hypot(b.x - par.len, b.y) <= Math.max(6, par.len * 0.2)) { L.from = pl.to; return mcLinkFinish(); }
+    L.stage = 'from';
+  } else if (L.stage === 'from') {
+    const b = B.bones.find((x) => x.id === L.bone);
+    L.from = mcPointAt(m, sx, sy, b.name + ' base');
+    if (L.from === L.to) { L.from = null; mcStatus('That is the same spot — click where the bone starts.'); return; }
+    return mcLinkFinish();
+  }
+  mcStatus(mcLinkPrompt()); _panelsDirty = true; requestDraw();
+}
+function mcLinkFinish() {
+  const L = MC.link, B = mcRig(), name = (B.bones.find((b) => b.id === L.bone) || {}).name;
+  const used = new Set([L.to, L.from]), add = L.newPts.filter((p) => used.has(p.id));
+  mcEdit('Link bone to video', (mm) => {
+    for (const p of add) mm.points.push(JSON.parse(JSON.stringify(p)));
+    mm.links = mm.links.filter((l) => l.bone !== L.bone);
+    mm.links.push({ id: uid('mk'), bone: L.bone, mode: L.move ? 'move' : 'aim', to: L.to, from: L.move ? null : L.from || null, offset: !!L.move });
+  });
+  const pts = mcGet().points, nm = (id) => (pts.find((p) => p.id === id) || {}).name;
+  MC.link = { stage: 'bone', newPts: [] }; MC.sel = L.to;
+  const newOnes = add.length ? ` New point${add.length > 1 ? 's' : ''} — press Track points → to follow ${add.length > 1 ? 'them' : 'it'} through the video.` : '';
+  mcStatus(`Linked “${name}” → ${L.move ? 'follows' : 'points at'} “${nm(L.to)}”${!L.move && L.from ? ` from “${nm(L.from)}”` : ''}.${newOnes} Click the next bone, or Esc to finish.`);
+  _panelsDirty = true; requestDraw();
 }
 
 // ---------- stage interaction: place and drag points (only while the Mocap tab is open) ----------
@@ -8578,6 +8659,7 @@ function mcHook() {
     if (currentTab !== 'mocap' || e.button !== 0 || MC.busy || Stage.space) return;
     const m = mcGet(); if (!mcFit(m)) return;
     const [sx, sy] = pos(e), V = viewM(), d = M.ap(M.inv(V), sx, sy);
+    if (MC.link) { stop(e); mcLinkClick(e, sx, sy); return; }
     if (MC.armAdd) {
       stop(e); MC.armAdd = false;
       const uv = mcD2V(d[0], d[1], m), n = m.points.filter((p) => !p.body).length + 1;
@@ -8598,6 +8680,12 @@ function mcHook() {
   }, true);
   const end = (e) => { if (!MC.drag) return; stop(e); if (MC.drag.began) commitEdit(); MC.drag = null; };
   Stage.cv.addEventListener('pointerup', end, true); Stage.cv.addEventListener('pointercancel', end, true);
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || (!MC.link && !MC.armAdd)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (MC.link && MC.link.stage !== 'bone') MC.link = { stage: 'bone', newPts: [] }; else MC.link = null;
+    MC.armAdd = false; mcStatus(MC.link ? mcLinkPrompt() : ''); _panelsDirty = true; requestDraw();
+  }, true);
 }
 
 // ---------- frame grabbing ----------
@@ -8736,7 +8824,7 @@ function mcMatch(G, T, cx, cy, S0) {
 function mcTrackPoints() {
   return mcRun('Tracking points', async () => {
     const m = mcGet(), [, f1] = mcRange(), start = S.frame;
-    const todo = m.points.filter((p) => !p.body && p.k && p.k[start] && (!MC.sel || MC.sel === p.id || !m.points.some((q) => q.id === MC.sel && !q.body)));
+    const todo = m.points.filter((p) => !p.body && p.k && p.k[start]);
     if (!todo.length) return toast('Place a point on this frame first (Add point), then track it', 'err');
     let img = await mcFrameAt(mcTime(start, m)), G = mcGray(img);
     const R = Math.max(6, Math.round(10 * img.k * Math.max(1, img.c.width / 640))), SR = Math.round(R * 2.2);
@@ -8784,6 +8872,7 @@ function mcAutoLink() {
 // ---------- panel ----------
 function renderMocap() {
   mcHook();
+  if (MC.link && (MC.busy || !mcFit())) MC.link = null;
   const el = $('#tabBody'), m = mcGet(), B = mcRig(), rigs = mcBoneLayers(), busy = !!MC.busy, dis = busy ? 'disabled' : '';
   const v = m.video, fit = mcFit(m);
   const ptOpts = (cur, none) => (none ? `<option value="">${esc(none)}</option>` : '') + m.points.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
@@ -8801,10 +8890,11 @@ function renderMocap() {
       <span class="mc-l">Offset X / Y</span><span class="mc-pair"><input type="number" step="1" value="${round(v.x || 0, 1)}" data-mcv="x" ${dis}><input type="number" step="1" value="${round(v.y || 0, 1)}" data-mcv="y" ${dis}></span>
     </div>`;
   const trackHTML = `<div class="mc-grid"><span class="mc-l">Frames</span><span class="mc-pair"><input type="number" min="1" step="1" value="${m.from ?? 1}" data-mcs="from" ${dis}><input type="number" min="1" step="1" value="${m.to ?? S.doc.end}" data-mcs="to" ${dis}></span></div>
-    <div class="mc-btns">${busy ? '<button class="btn danger" data-mc="stop">Stop</button>' : `<button class="btn pri" data-mc="body" ${MC.ready ? '' : 'disabled'} title="Finds the person in the video and tracks 15 body joints">Track body (AI)</button><button class="btn ${MC.armAdd ? 'on' : ''}" data-mc="add" ${MC.ready ? '' : 'disabled'} title="Then click the video">Add point</button><button class="btn" data-mc="points" ${MC.ready ? '' : 'disabled'} title="Follows your own points forward from this frame">Track points →</button>`}</div>
+    <div class="mc-btns">${busy ? '<button class="btn danger" data-mc="stop">Stop</button>' : `<button class="btn pri" data-mc="body" ${MC.ready ? '' : 'disabled'} title="Finds the person in the video and tracks 15 body joints">Track body (AI)</button><button class="btn ${MC.armAdd ? 'on' : ''}" data-mc="add" ${MC.ready ? '' : 'disabled'} title="Then click the video">Add point</button><button class="btn" data-mc="points" ${MC.ready ? '' : 'disabled'} title="Follows every point you placed on this frame forward through the video">Track points →</button>`}</div>
     <div class="note" id="mcStatus">${esc(MC.status || (fit ? 'Drag a point on the stage to correct it on this frame.' : ''))}</div>
     <div class="mc-list">${m.points.map((p) => { const n = Object.keys(p.k || {}).length, here = p.k && p.k[S.frame]; return `<div class="mc-item ${p.id === MC.sel ? 'on' : ''}" data-mcsel="${esc(p.id)}"><i style="background:${esc(p.color || '#63e6be')};opacity:${here ? 1 : 0.35}"></i><input value="${esc(p.name)}" data-mcname="${esc(p.id)}" ${dis}><span class="mc-n">${n}</span><button class="ib sm" data-mcdel="${esc(p.id)}" title="Delete point" ${dis}>×</button></div>`; }).join('') || '<div class="note">No points yet.</div>'}</div>`;
-  const linkHTML = `<div class="mc-btns"><button class="btn" data-mc="link" ${dis} title="Select bones with the Select bone tool, then press this — each is linked to the nearest points">Link selected bones</button></div>
+  const linkHTML = `<div class="mc-btns"><button class="btn pri ${MC.link ? 'on' : ''}" data-mc="clicklink" ${dis || (fit ? '' : 'disabled')} title="Click a bone, then click the spot on the video it should follow. Esc to finish.">${MC.link ? 'Done linking' : 'Click to link'}</button><button class="btn" data-mc="link" ${dis} title="Select bones with the Select bone tool, then press this — each is linked to the nearest points">Link selected bones</button></div>
+    ${MC.link ? `<div class="note mc-hint">${esc(mcLinkPrompt())}</div>` : ''}
     <div class="mc-list">${m.links.map((l) => `<div class="mc-link"><div class="mc-row"><b class="mc-bone">${esc(boneName(l.bone))}</b><select data-mcl="${esc(l.id)}" data-k="mode" ${dis}><option value="aim" ${l.mode === 'aim' ? 'selected' : ''}>Aim</option><option value="move" ${l.mode === 'move' ? 'selected' : ''}>Move</option></select><button class="ib sm" data-mcldel="${esc(l.id)}" title="Remove link" ${dis}>×</button></div>
       <div class="mc-row"><span class="mc-l">${l.mode === 'aim' ? 'Points at' : 'Follows'}</span><select data-mcl="${esc(l.id)}" data-k="to" ${dis}>${ptOpts(l.to)}</select></div>
       ${l.mode === 'aim' ? `<div class="mc-row"><span class="mc-l">From</span><select data-mcl="${esc(l.id)}" data-k="from" ${dis}>${ptOpts(l.from, 'the bone’s own base')}</select></div>` : ''}
@@ -8815,8 +8905,8 @@ function renderMocap() {
     <div class="mc-btns"><button class="btn pri" data-mc="bake" ${dis}>Bake to keys</button></div>
     <div class="note">Baking replaces the linked bones’ keys in the frame range. Undo works; afterwards edit the keys on the timeline or in Curves.</div>`;
   el.innerHTML = sec('Rig', rigHTML, '', true) + sec('Video', vidHTML, '', true) + sec('Tracking', trackHTML, '', true) + sec('Bone links', linkHTML, '', true) + sec('Bake', bakeHTML, '', true);
-  const act = { importRig: mcImportRig, export: mcExport, video: mcLoadVideo, body: mcTrackBody, points: mcTrackPoints, link: mcAutoLink, bake: mcBake,
-    stop: () => { MC.stop = true; mcStatus('Stopping…'); }, add: () => { MC.armAdd = !MC.armAdd; _panelsDirty = true; requestDraw(); } };
+  const act = { importRig: mcImportRig, export: mcExport, video: mcLoadVideo, body: mcTrackBody, points: mcTrackPoints, link: mcAutoLink, clicklink: mcLinkStart, bake: mcBake,
+    stop: () => { MC.stop = true; mcStatus('Stopping…'); }, add: () => { MC.armAdd = !MC.armAdd; MC.link = null; _panelsDirty = true; requestDraw(); } };
   el.querySelectorAll('[data-mc]').forEach((b) => (b.onclick = () => act[b.dataset.mc] && act[b.dataset.mc]()));
   const rs = el.querySelector('[data-mcrig]'); if (rs) rs.onchange = () => { const id = rs.value; if (id) mcEdit('Mocap rig', (mm) => { mm.rig = id; }); };
   el.querySelectorAll('[data-mcv]').forEach((i) => (i.onchange = () => {
@@ -8840,7 +8930,7 @@ function renderMocap() {
   })));
 }
 cmd('win.mocap', 'Window', 'Mocap panel', () => setTab('mocap'));
-window.PopaiMocap = { _engine: { boneFrames, val, evalLC, validateProject, serialize, setVal }, MC, mcDefault, mcSeries, mcBakeInto, mcImportRigText, mcExportText, mcDecodePose, mcBodyJoints, mcV2D, mcD2V, mcPatch, mcMatch, renderMocap };
+window.PopaiMocap = { mcLinkStart, mcHitBone, _v2canvas: (u, w) => { const d = mcV2D(u, w); return M.ap(viewM(), d[0], d[1]); }, _engine: { boneFrames, val, evalLC, validateProject, serialize, setVal }, MC, mcDefault, mcSeries, mcBakeInto, mcImportRigText, mcExportText, mcDecodePose, mcBodyJoints, mcV2D, mcD2V, mcPatch, mcMatch, renderMocap };
 
 boot();
 })();</script>

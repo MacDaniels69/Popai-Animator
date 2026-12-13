@@ -319,3 +319,4 @@ svg.ti .af{fill:var(--icoacc)}
 .mc-link{border:1px solid var(--line);border-radius:6px;padding:4px 6px}
 .mc-link label.mc-row{font-size:11px;color:var(--dim)}
 .mc-bone{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-hint{color:#ffd166 !important;display:block !important}

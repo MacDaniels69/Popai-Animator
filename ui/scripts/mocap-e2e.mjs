@@ -118,6 +118,19 @@ try {
   check('Link selected bones creates a link per bone', links.length === rig.bones, `${links.length} links: ` + links.map((l) => `${l.bone}→${l.mode}:${l.to}${l.from ? ' from ' + l.from : ''}`).join(', '));
   report.links = links;
 
+  // click to link: click a bone, then two spots on the video (tip, then base) with real mouse clicks
+  {
+    const pagePt = (c) => page.evaluate((c) => { const St = PopaiApp.Stage, r = St.cv.getBoundingClientRect(); return [r.left + c[0] / St.dpr, r.top + c[1] / St.dpr]; }, c);
+    const bn = await page.evaluate(() => { const B = PopaiApp.findLayer(PopaiApp.S.doc.mocap.rig); PopaiApp.setFrame(1); const x = PopaiApp.boneScreen(B, false).find((q) => !q.b.pin && q.b.len > 20) || PopaiApp.boneScreen(B, false)[0]; return { name: x.b.name, c: [x.base[0] + (x.tip[0] - x.base[0]) * 0.55, x.base[1] + (x.tip[1] - x.base[1]) * 0.55] }; });
+    const vw = vid.vw, vh = vid.vh, before = await page.evaluate(() => PopaiApp.S.doc.mocap.points.length);
+    await page.click('[data-mc=clicklink]');
+    await page.mouse.click(...(await pagePt(bn.c))); await page.waitForTimeout(150);
+    for (const [u, w] of [[vw * 0.37, vh * 0.31], [vw * 0.63, vh * 0.69]]) { const c = await page.evaluate(([u, w]) => PopaiMocap._v2canvas(u, w), [u, w]); await page.mouse.click(...(await pagePt(c))); await page.waitForTimeout(150); }
+    const st = await page.evaluate(() => document.getElementById('mcStatus')?.textContent || '');
+    await shot('2b-click-link.png'); await page.keyboard.press('Escape');
+    const res = await page.evaluate((n) => { const m = PopaiApp.S.doc.mocap, B = PopaiApp.findLayer(m.rig), b = B.bones.find((x) => x.name === n), l = m.links.find((x) => x.bone === b.id); return { link: l && { mode: l.mode, to: (m.points.find((p) => p.id === l.to) || {}).name, from: (m.points.find((p) => p.id === l.from) || {}).name }, points: m.points.length, mode: !!PopaiMocap.MC.link }; }, bn.name);
+    check('Click to link: bone + spots on the video make a link', res.link && res.points >= before && !res.mode, `${bn.name} → ${JSON.stringify(res.link)}; status: ${st}`);
+  }
   // bake
   await page.click('[data-mc=bake]'); await page.waitForTimeout(500);
   const baked = await page.evaluate((n) => { const B = PopaiApp.findLayer(PopaiApp.S.doc.mocap.rig); const chans = Object.entries(B.ch).filter(([k]) => k.startsWith('bone:'));
