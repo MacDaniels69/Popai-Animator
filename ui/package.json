@@ -4,18 +4,19 @@
   "version": "0.4.1",
   "private": true,
   "type": "module",
-  "description": "Popai animation editor \u2014 TypeScript, React and Tauri (Rust)",
+  "description": "Popai animation editor — TypeScript, React and Tauri (Rust)",
   "scripts": {
     "dev": "node scripts/build-engine.cjs && vite --host 127.0.0.1",
     "build": "node scripts/build-engine.cjs && tsc --noEmit && vite build",
     "test": "vitest run && node scripts/test-composition.mjs",
-    "test:legacy": "node legacy/build.cjs && node legacy/regression.cjs && node legacy/vector-regression.cjs",
+    "test:legacy": "node legacy/build.cjs && node legacy/regression.cjs && node legacy/vector-regression.cjs && node legacy/mocap-regression.cjs",
     "check": "tsc --noEmit",
     "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-dialog": "^2.4.2",
+    "onnxruntime-web": "^1.31.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

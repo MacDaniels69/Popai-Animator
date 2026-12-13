@@ -66,8 +66,10 @@ function renderStage() {
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.32 / k; ctx.drawImage(off, 0, 0); ctx.globalAlpha = 1; Pool.put(off);
     }
   }
+  mocapDrawVideo(ctx, V, false);
   Stage.rec = [];
   renderScene(ctx, S.frame, V, { rec: Stage.rec, export: S.outputOnly, swOverride: switchOverrides(), workspace:!S.outputOnly });
+  mocapDrawVideo(ctx, V, true);
   // switch alignment overlay: every alternative ghosted over its registration point
   const SWa = S.alignOverlay && !S.outputOnly && typeof switchTarget === 'function' && switchTarget();
   if (SWa) {
@@ -87,7 +89,7 @@ function renderStage() {
   ctx.beginPath(); ctx.rect(0, 0, W, Hh); ctx.rect(c0[0], c0[1], c1[0] - c0[0], c1[1] - c0[1]); ctx.fill('evenodd');
   ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1; ctx.strokeRect(c0[0] + 0.5, c0[1] + 0.5, c1[0] - c0[0], c1[1] - c0[1]);
   }
-  if (!S.outputOnly) drawOverlays(ctx);
+  if (!S.outputOnly) { drawOverlays(ctx); mocapDrawOverlay(ctx); }
   if (S.mode === 'setup' && CAMERA_VIEW.mode === 'camera') {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 3 * dpr;
     ctx.strokeRect(c0[0] - 2 * dpr, c0[1] - 2 * dpr, c1[0] - c0[0] + 4 * dpr, c1[1] - c0[1] + 4 * dpr);

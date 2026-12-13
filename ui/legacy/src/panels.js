@@ -557,6 +557,7 @@ function renderSide() {
   else if (currentTab === 'switch') renderSwitch();
   else if (currentTab === 'ai') renderAI();
   else if (currentTab === 'jobs') renderJobs();
+  else if (currentTab === 'mocap') renderMocap();
   $('#tabBody').scrollTop = st;
 }
 function initSide() {
