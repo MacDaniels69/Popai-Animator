@@ -1,0 +1,38 @@
+# Builds "Popai Moho Tools.exe" (the Moho scripts installer maker) and publishes it on the
+# "moho-tools-setup" release. Separate from the Popai Animator build.
+name: Build Popai Moho Tools
+on:
+  push:
+    branches: [moho-tools-setup]
+    paths: ["tools/moho-tools-setup/**", ".github/workflows/moho-tools-setup.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        working-directory: tools/moho-tools-setup
+        run: dotnet build PopaiMohoTools.csproj -c Release -o out
+      - name: Package
+        shell: pwsh
+        run: |
+          $exe = "tools/moho-tools-setup/out/Popai Moho Tools.exe"
+          if (-not (Test-Path $exe)) { throw "exe was not built" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $exe "dist/Popai Moho Tools.exe"
+          Compress-Archive -Path "dist/Popai Moho Tools.exe" -DestinationPath "dist/Popai-Moho-Tools.zip" -Force
+          Get-ChildItem dist | Format-Table Name, Length
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete moho-tools-setup --yes --cleanup-tag 2>$null
+          gh release create moho-tools-setup "dist/Popai-Moho-Tools.zip" --target $env:GITHUB_SHA --latest=false `
+            --title "Popai Moho Tools (installer maker)" `
+            --notes "Open Popai Moho Tools.exe on the PC that has the tools and click Make installer. Give the folder it makes to the other person; they open Install Popai Moho Tools.exe inside it."
