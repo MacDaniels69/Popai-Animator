@@ -11,13 +11,6 @@ One small Windows program, `Popai Moho Tools.exe`, with two jobs:
    `Scripts\_popai_backup_<date>`), adds the Popai tools to Moho's Tools panel, puts the AI in
    `%LOCALAPPDATA%\MohoAILipsync`, points its Python at the new location and checks that it starts.
 
-**Keys.** Installing needs a Popai key (POPAI-XXXX-XXXX-XXXX-XXXX) and the internet. The installer sends
-the key to the Popai key server (Supabase project `tevqmwtculosfyqudaqc`, set up by `supabase/popai_keys.sql`);
-a key works on one PC (that PC may reinstall), says which tools it unlocks, and only a valid key gets the
-package key, because the package parts are AES-256 encrypted. Every attempt is logged.
-`Popai Admin.exe` (and the "Keys and people…" button) makes keys, changes which tools they unlock, cancels,
-frees or deletes them, changes the admin password, and lists who installed on which PC.
-
 Left out on purpose: Magic VFX Pro (a paid script whose licence forbids sharing), Popai Mocap,
 old test copies and `.before-…` backups. Changed copies of Moho's own tools (Create Shape and
 Transform Points with extra buttons) are only installed where Moho's original file is identical.

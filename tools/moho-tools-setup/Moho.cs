@@ -160,25 +160,6 @@ namespace PopaiMohoTools
             return result;
         }
 
-        /// <summary>Removes the given group headers when no tool follows them.</summary>
-        public static string DropEmptyGroups(string text, HashSet<string> groups)
-        {
-            var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
-            for (int i = lines.Count - 1; i >= 0; i--)
-            {
-                string t = lines[i].Trim();
-                if (!IsGroup(t) || !groups.Contains(t)) continue;
-                bool hasTool = false;
-                for (int j = i + 1; j < lines.Count && !IsGroup(lines[j].Trim()); j++)
-                    if (ToolName(lines[j]) != null) { hasTool = true; break; }
-                if (hasTool) continue;
-                lines.RemoveAt(i);
-                if (i > 0 && i - 1 < lines.Count && lines[i - 1].Trim().Length == 0 && (i >= lines.Count || lines[i].Trim().Length == 0)) lines.RemoveAt(i - 1);
-            }
-            while (lines.Count > 0 && lines[lines.Count - 1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-            return string.Join("\r\n", lines) + "\r\n";
-        }
-
         /// <summary>Add the additions to a tool list that lacks them; returns the new text.</summary>
         public static string Merge(string[] baseLines, IEnumerable<string> additions)
         {
