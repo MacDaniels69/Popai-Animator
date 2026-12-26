@@ -11,7 +11,7 @@
     <RootNamespace>PopaiMohoTools</RootNamespace>
     <ApplicationIcon>popai.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Popai Moho Tools</Product>
     <Company>Popai Studio</Company>
     <Description>Shares the Popai Moho scripts and lipsync AI with another PC</Description>
@@ -20,6 +20,10 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="admin/**" />
+    <Compile Remove="out/**" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Security" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>

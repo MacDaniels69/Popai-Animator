@@ -15,6 +15,71 @@ namespace PopaiMohoTools
         public string Source;    // full path on this PC
         public long Length;
         public bool Compress;
+        public string Feature = Features.Common; // which tool this file belongs to
+    }
+
+    /// <summary>Which tool each file belongs to, so a key can include or leave out whole tools.</summary>
+    static class Features
+    {
+        public const string Common = "common";      // shared helpers, always installed
+        public const string LipSyncAI = "ai_auto_lipsync";
+
+        static string Stem(string name)
+        {
+            string n = Path.GetFileNameWithoutExtension(name);
+            int at = n.IndexOf('@');
+            return at > 0 ? n.Substring(0, at) : n;
+        }
+
+        public static void Assign(PackPlan plan)
+        {
+            // Every tool or menu script is a feature, named by its file.
+            var scripts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // id -> source text
+            foreach (var item in plan.Items)
+            {
+                string rel = item.PakPath.Substring(item.PakPath.IndexOf('/') + 1);
+                string lower = rel.ToLowerInvariant();
+                if (!lower.EndsWith(".lua") || !(lower.StartsWith("tool/") || lower.StartsWith("menu/"))) continue;
+                if (lower.Count(c => c == '/') > 2) continue;
+                string id = Path.GetFileNameWithoutExtension(rel);
+                try { scripts[id] = File.ReadAllText(item.Source); } catch (Exception) { scripts[id] = ""; }
+            }
+            var ids = scripts.Keys.OrderByDescending(k => k.Length).ToList();
+            foreach (var item in plan.Items)
+            {
+                string rel = item.PakPath.Substring(item.PakPath.IndexOf('/') + 1);
+                string lower = rel.ToLowerInvariant();
+                if (item.PakPath.StartsWith("engine/")) { item.Feature = LipSyncAI; continue; }
+                if (lower.StartsWith("tool/") || lower.StartsWith("menu/"))
+                {
+                    // the script itself, and its icons (popai_camera@2x.png, lm_create_shape_cursor.png, ...)
+                    string stem = Stem(rel);
+                    string owner = ids.FirstOrDefault(id => stem.Equals(id, StringComparison.OrdinalIgnoreCase)
+                                                         || stem.StartsWith(id + "_", StringComparison.OrdinalIgnoreCase));
+                    item.Feature = owner ?? Common;
+                    continue;
+                }
+                // Resources and helpers belong to the one script that mentions them; shared ones stay common.
+                // Try the file's own name first, then (for resources) its folder's name.
+                string token = Path.GetFileNameWithoutExtension(rel);
+                var users = scripts.Where(kv => kv.Value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0).Select(kv => kv.Key).ToList();
+                if (users.Count != 1 && lower.StartsWith("scriptresources/"))
+                {
+                    string folderName = rel.Split('/')[1];
+                    var byFolder = scripts.Where(kv => kv.Value.IndexOf(folderName, StringComparison.OrdinalIgnoreCase) >= 0).Select(kv => kv.Key).ToList();
+                    if (byFolder.Count == 1 || users.Count == 0) users = byFolder;
+                }
+                if (users.Count == 0 && lower.StartsWith("utility/"))
+                {
+                    // a helper used through another helper (msLipSync -> msDialog -> msHelper)
+                    var viaHelpers = plan.Items.Where(i => i.PakPath.Contains("/Utility/") && i != item)
+                        .Where(i => { try { return File.ReadAllText(i.Source).IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0; } catch (Exception) { return false; } })
+                        .Select(i => Path.GetFileNameWithoutExtension(i.Source)).ToList();
+                    users = scripts.Where(kv => viaHelpers.Any(h => kv.Value.IndexOf(h, StringComparison.OrdinalIgnoreCase) >= 0)).Select(kv => kv.Key).Distinct().ToList();
+                }
+                item.Feature = users.Count == 1 ? users[0] : Common;
+            }
+        }
     }
 
     sealed class PackPlan
@@ -23,6 +88,7 @@ namespace PopaiMohoTools
         public readonly List<PackItem> Items = new List<PackItem>();
         public readonly List<string> Tools = new List<string>();     // what the other person gets (for display)
         public readonly List<string> LeftOut = new List<string>();   // what is not shared, and why
+        public readonly List<KeyValuePair<string, string>> Catalog = new List<KeyValuePair<string, string>>(); // tool id -> name
         public readonly Dictionary<string, string> Meta = new Dictionary<string, string>();
         public bool HasEngine;
         public long ScriptBytes, EngineBytes;
@@ -131,7 +197,11 @@ namespace PopaiMohoTools
                 {
                     if (lower.StartsWith("tool/")) shippedTools.Add(Path.GetFileNameWithoutExtension(name));
                     if (isOverride) overrides.Add(rel);
-                    else plan.Tools.Add(Title(f) + (lower.StartsWith("menu/") ? "  (menu: " + rel.Split('/')[1] + ")" : ""));
+                    else
+                    {
+                        plan.Tools.Add(Title(f) + (lower.StartsWith("menu/") ? "  (menu: " + rel.Split('/')[1] + ")" : ""));
+                        plan.Catalog.Add(new KeyValuePair<string, string>(Path.GetFileNameWithoutExtension(name), Title(f)));
+                    }
                 }
             }
 
@@ -146,7 +216,9 @@ namespace PopaiMohoTools
             {
                 string stock = Path.Combine(stockTool, Path.GetFileName(rel));
                 ov.Append(rel).Append('\t').Append(Moho.Sha256(stock)).Append('\n');
-                plan.Tools.Add(Title(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar))) + "  (Moho's tool with your extra button, optional)");
+                string overrideTitle = Title(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
+                plan.Tools.Add(overrideTitle + "  (Moho's tool with your extra button, optional)");
+                plan.Catalog.Add(new KeyValuePair<string, string>(Path.GetFileNameWithoutExtension(rel), overrideTitle + " (extra button)"));
             }
             plan.Meta["meta/overrides.txt"] = ov.ToString();
 
@@ -192,6 +264,13 @@ namespace PopaiMohoTools
                 }
                 plan.Tools.Add("Popai AI LipSync engine: Meta MMS model (Shona + English), Python and its libraries");
             }
+            Features.Assign(plan);
+            var fileMap = new StringBuilder();
+            foreach (var item in plan.Items) fileMap.Append(item.PakPath).Append('\t').Append(item.Feature).Append('\n');
+            plan.Meta["meta/files.txt"] = fileMap.ToString();
+            var catalog = new StringBuilder();
+            foreach (var kv in plan.Catalog) catalog.Append(kv.Key).Append('\t').Append(kv.Value).Append('\n');
+            plan.Meta["meta/catalog.txt"] = catalog.ToString();
             plan.Meta["meta/info.txt"] =
                 "Version=1\n" +
                 "Created=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "\n" +
@@ -202,17 +281,25 @@ namespace PopaiMohoTools
             return plan;
         }
 
-        public static void Write(PackPlan plan, string outDir, Action<long, long, string> progress)
+        public static void Write(PackPlan plan, string outDir, byte[] secret, Action<long, long, string> progress)
         {
             Directory.CreateDirectory(outDir);
             foreach (var old in Directory.GetFiles(outDir, Pak.BaseName + ".*")) File.Delete(old);
+            if (File.Exists(Path.Combine(outDir, Pak.MetaFile))) File.Delete(Path.Combine(outDir, Pak.MetaFile));
             string oldExe = Path.Combine(outDir, "Install Popai Moho Tools.exe");
             if (File.Exists(oldExe)) File.Delete(oldExe);
             long done = 0, total = plan.TotalBytes;
-            using (var w = new PartWriter(Path.Combine(outDir, Pak.BaseName), Pak.PartSize))
+            // What is in the package, readable before a key is entered (no files, just the list and checks).
+            using (var m = new FileStream(Path.Combine(outDir, Pak.MetaFile), FileMode.Create, FileAccess.Write))
+            {
+                Pak.WriteHeader(m);
+                foreach (var kv in plan.Meta) Pak.WriteBytes(m, kv.Key, Encoding.UTF8.GetBytes(kv.Value));
+                Pak.WriteEnd(m);
+            }
+            var parts = new PartWriter(Path.Combine(outDir, Pak.BaseName), Pak.PartSize);
+            using (var w = secret != null ? Pak.Encrypt(parts, secret) : (Stream)parts)
             {
                 Pak.WriteHeader(w);
-                foreach (var kv in plan.Meta) Pak.WriteBytes(w, kv.Key, Encoding.UTF8.GetBytes(kv.Value));
                 foreach (var item in plan.Items)
                 {
                     progress(done, total, item.PakPath);
@@ -228,8 +315,9 @@ namespace PopaiMohoTools
                 }
                 Pak.WriteEnd(w);
                 w.Dispose();
+                parts.Dispose();
                 var list = new StringBuilder();
-                foreach (var part in w.Parts) list.Append(Path.GetFileName(part)).Append('\t').Append(new FileInfo(part).Length).Append("\r\n");
+                foreach (var part in parts.Parts) list.Append(Path.GetFileName(part)).Append('\t').Append(new FileInfo(part).Length).Append("\r\n");
                 File.WriteAllText(Path.Combine(outDir, Pak.BaseName + ".txt"), list.ToString(), Encoding.ASCII);
             }
             progress(total, total, "");
@@ -244,6 +332,20 @@ namespace PopaiMohoTools
         public string SourceEngineRoot;
         public List<string> Tools = new List<string>();
         public List<string[]> Overrides = new List<string[]>(); // rel, stock hash on the source PC
+        public bool NeedsKey;
+        public readonly Dictionary<string, string> FileFeature = new Dictionary<string, string>(); // pak path -> tool id
+        public readonly List<KeyValuePair<string, string>> Catalog = new List<KeyValuePair<string, string>>();
+
+        public static bool Allowed(HashSet<string> tools, string feature)
+        {
+            return feature == Features.Common || tools == null || tools.Contains(feature);
+        }
+
+        public string FeatureOf(string pakPath)
+        {
+            string f;
+            return FileFeature.TryGetValue(pakPath, out f) ? f : Features.Common;
+        }
     }
 
     static class Installer
@@ -277,9 +379,13 @@ namespace PopaiMohoTools
             var info = new InstallInfo();
             info.Parts = PartReader.FindParts(PakBase(dir));
             foreach (var p in info.Parts) info.PakBytes += new FileInfo(p).Length;
-            using (var r = new PartReader(info.Parts))
+            info.NeedsKey = Pak.IsEncrypted(info.Parts);
+            string metaFile = Path.Combine(dir, Pak.MetaFile);
+            Stream source = File.Exists(metaFile) ? (Stream)File.OpenRead(metaFile) : null;
+            if (source == null && info.NeedsKey) throw new FileNotFoundException(Pak.MetaFile + " is missing from this folder. Copy the whole installer folder again.");
+            using (var r = source ?? Pak.Open(new PartReader(info.Parts), null))
             {
-                Pak.ReadHeader(r);
+                if (source != null) Pak.ReadHeader(r);
                 while (true)
                 {
                     var e = Pak.Next(r);
@@ -302,6 +408,18 @@ namespace PopaiMohoTools
                     else if (k == "EngineBytes") long.TryParse(v, out info.EngineBytes);
                     else if (k == "ScriptBytes") long.TryParse(v, out info.ScriptBytes);
                     else if (k == "Tools") info.Tools = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                }
+            if (info.Meta.TryGetValue("meta/files.txt", out text))
+                foreach (var line in text.Split('\n'))
+                {
+                    int tab = line.LastIndexOf('\t');
+                    if (tab > 0) info.FileFeature[line.Substring(0, tab)] = line.Substring(tab + 1).TrimEnd('\r');
+                }
+            if (info.Meta.TryGetValue("meta/catalog.txt", out text))
+                foreach (var line in text.Split('\n'))
+                {
+                    int tab = line.IndexOf('\t');
+                    if (tab > 0) info.Catalog.Add(new KeyValuePair<string, string>(line.Substring(0, tab), line.Substring(tab + 1).TrimEnd('\r')));
                 }
             if (info.Meta.TryGetValue("meta/overrides.txt", out text))
                 foreach (var line in text.Split('\n'))
@@ -332,23 +450,50 @@ namespace PopaiMohoTools
 
         public static string EngineRoot() { return Packer.LocalEngineRoot(); }
 
-        public static void Run(string dir, InstallInfo info, string contentFolder, bool installOverrides, Action<long, long, string> progress, Action<string> log)
+        const string Manifest = "_popai_installed.txt";
+
+        /// <summary>The engine is installed only when the key includes Popai AI LipSync.</summary>
+        public static bool WantsEngine(InstallInfo info, HashSet<string> tools)
+        {
+            return info.EngineBytes > 0 && InstallInfo.Allowed(tools, Features.LipSyncAI);
+        }
+
+        public static void Run(string dir, InstallInfo info, byte[] secret, HashSet<string> tools, string contentFolder, bool installOverrides, Action<long, long, string> progress, Action<string> log)
         {
             string scripts = Path.Combine(contentFolder, "Scripts");
             string engine = EngineRoot();
             string backup = Path.Combine(scripts, "_popai_backup_" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-            int backedUp = 0, written = 0;
+            int backedUp = 0, written = 0, removed = 0;
 
-            using (var r = new PartReader(info.Parts))
+            // Tools an earlier install put here but this key does not include: take them away.
+            string manifestPath = Path.Combine(scripts, Manifest);
+            var removedTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (File.Exists(manifestPath))
+                foreach (var line in File.ReadAllLines(manifestPath))
+                {
+                    int tab = line.IndexOf('\t');
+                    if (tab <= 0) continue;
+                    string feature = line.Substring(0, tab), rel = line.Substring(tab + 1);
+                    if (InstallInfo.Allowed(tools, feature) || rel.Contains("..")) continue;
+                    string path = Path.Combine(scripts, rel.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(path)) { File.Delete(path); removed++; }
+                    removedTools.Add(feature);
+                }
+            if (removed > 0) log("Removed " + removed + " files of tools this key does not include.");
+            var installed = new StringBuilder();
+
+            var raw = new PartReader(info.Parts);
+            using (var r = Pak.Open(raw, secret))
             {
-                Pak.ReadHeader(r);
                 while (true)
                 {
                     var e = Pak.Next(r);
                     if (e == null) break;
-                    progress(r.BytesRead, info.PakBytes, e.Path);
+                    progress(raw.BytesRead, info.PakBytes, e.Path);
                     string dest = null;
                     bool isScript = false;
+                    string feature = info.FeatureOf(e.Path);
+                    if (!InstallInfo.Allowed(tools, feature)) { Pak.Extract(r, e, null); continue; }
                     if (e.Path.StartsWith("scripts/")) { dest = Path.Combine(scripts, e.Path.Substring(8).Replace('/', Path.DirectorySeparatorChar)); isScript = true; }
                     else if (e.Path.StartsWith("override/") && installOverrides) { dest = Path.Combine(scripts, e.Path.Substring(9).Replace('/', Path.DirectorySeparatorChar)); isScript = true; }
                     else if (e.Path.StartsWith("engine/")) dest = Path.Combine(engine, e.Path.Substring(7).Replace('/', Path.DirectorySeparatorChar));
@@ -377,9 +522,12 @@ namespace PopaiMohoTools
                     if (File.Exists(dest)) File.Delete(dest);
                     File.Move(tmp, dest);
                     written++;
+                    if (isScript) installed.Append(feature).Append('\t').Append(e.Path.Substring(e.Path.IndexOf('/') + 1)).Append("\r\n");
                 }
             }
             log("Copied " + written + " files.");
+            Directory.CreateDirectory(scripts);
+            File.WriteAllText(manifestPath, installed.ToString(), new UTF8Encoding(false));
 
             // Tools palette: add the Popai tools to this PC's list.
             string toolDir = Path.Combine(scripts, "Tool");
@@ -397,7 +545,14 @@ namespace PopaiMohoTools
                     info.Meta.TryGetValue("meta/fallback_tool_list.txt", out fallback);
                     baseLines = (fallback ?? "").Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
                 }
-                string merged = Moho.Merge(baseLines, additions.Split('\n').Where(l => l.Length > 0));
+                var lines = additions.Split('\n').Where(l => l.Length > 0).ToList();
+                var keep = lines.Where(l => InstallInfo.Allowed(tools, Moho.ToolName(l.Substring(l.IndexOf('\t') + 1)) ?? "")).ToList();
+                var drop = new HashSet<string>(lines.Except(keep).Select(l => Moho.ToolName(l.Substring(l.IndexOf('\t') + 1)) ?? ""), StringComparer.OrdinalIgnoreCase);
+                baseLines = baseLines.Where(l => { var n = Moho.ToolName(l); return n == null || !drop.Contains(n); }).ToArray();
+                string merged = Moho.Merge(baseLines, keep);
+                // Sections that only held Popai tools and are now empty go too.
+                var ourGroups = new HashSet<string>(lines.Select(l => l.Substring(0, l.IndexOf('\t')).Trim()));
+                merged = Moho.DropEmptyGroups(merged, ourGroups);
                 if (File.Exists(listPath))
                 {
                     Directory.CreateDirectory(Path.Combine(backup, "Tool"));
@@ -412,7 +567,7 @@ namespace PopaiMohoTools
 
             // Point the copied Python environment at its new location.
             string cfg = Path.Combine(engine, "venv", "pyvenv.cfg");
-            if (File.Exists(cfg))
+            if (WantsEngine(info, tools) && File.Exists(cfg))
             {
                 string text = File.ReadAllText(cfg);
                 if (!string.IsNullOrEmpty(info.SourceEngineRoot))

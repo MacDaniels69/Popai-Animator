@@ -17,15 +17,20 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         working-directory: tools/moho-tools-setup
-        run: dotnet build PopaiMohoTools.csproj -c Release -o out
+        run: |
+          dotnet build PopaiMohoTools.csproj -c Release -o out
+          dotnet build admin/PopaiAdmin.csproj -c Release -o out-admin
       - name: Package
         shell: pwsh
         run: |
           $exe = "tools/moho-tools-setup/out/Popai Moho Tools.exe"
-          if (-not (Test-Path $exe)) { throw "exe was not built" }
+          $admin = "tools/moho-tools-setup/out-admin/Popai Admin.exe"
+          if (-not (Test-Path $exe)) { throw "Popai Moho Tools.exe was not built" }
+          if (-not (Test-Path $admin)) { throw "Popai Admin.exe was not built" }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item $exe "dist/Popai Moho Tools.exe"
-          Compress-Archive -Path "dist/Popai Moho Tools.exe" -DestinationPath "dist/Popai-Moho-Tools.zip" -Force
+          Copy-Item $admin "dist/Popai Admin.exe"
+          Compress-Archive -Path "dist/Popai Moho Tools.exe", "dist/Popai Admin.exe" -DestinationPath "dist/Popai-Moho-Tools.zip" -Force
           Get-ChildItem dist | Format-Table Name, Length
       - name: Publish release
         shell: pwsh
@@ -35,4 +40,4 @@ jobs:
           gh release delete moho-tools-setup --yes --cleanup-tag 2>$null
           gh release create moho-tools-setup "dist/Popai-Moho-Tools.zip" --target $env:GITHUB_SHA --latest=false `
             --title "Popai Moho Tools (installer maker)" `
-            --notes "Open Popai Moho Tools.exe on the PC that has the tools and click Make installer. Give the folder it makes to the other person; they open Install Popai Moho Tools.exe inside it."
+            --notes "Popai Moho Tools.exe makes the installer (keys needed to install). Popai Admin.exe makes and manages the keys and shows who installed."

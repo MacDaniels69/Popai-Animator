@@ -2,6 +2,7 @@
 //  - Next to a package (PopaiMohoTools.pak.001 ...): installs the tools on this PC.
 //  - Anywhere else: makes an installer folder from the tools on this PC.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -22,6 +23,9 @@ namespace PopaiMohoTools
         readonly TextBox details = new TextBox(), folder = new TextBox();
         readonly Button browse = new Button(), action = new Button(), close = new Button();
         readonly CheckBox overrides = new CheckBox();
+        readonly TextBox keyBox = new TextBox();
+        readonly Label keyLabel = new Label();
+        readonly Button adminButton = new Button();
         readonly ProgressBar bar = new ProgressBar();
         PackPlan plan;
         InstallInfo info;
@@ -94,6 +98,17 @@ namespace PopaiMohoTools
             overrides.Margin = new Padding(3, 8, 3, 0);
             layout.Controls.Add(overrides);
 
+            keyLabel.Text = "Your Popai key (it needs the internet to check it):";
+            keyLabel.AutoSize = true;
+            keyLabel.Margin = new Padding(3, 12, 3, 2);
+            keyLabel.Visible = installMode;
+            layout.Controls.Add(keyLabel);
+            keyBox.Dock = DockStyle.Top;
+            keyBox.Font = new Font("Consolas", 11f);
+            keyBox.CharacterCasing = CharacterCasing.Upper;
+            keyBox.Visible = installMode;
+            layout.Controls.Add(keyBox);
+
             bar.Dock = DockStyle.Top;
             bar.Height = 18;
             bar.Margin = new Padding(3, 12, 3, 4);
@@ -119,8 +134,14 @@ namespace PopaiMohoTools
             action.FlatAppearance.BorderSize = 0;
             action.Enabled = false;
             action.Click += delegate { if (installMode) StartInstall(); else StartMake(); };
+            adminButton.Text = "Keys and people…";
+            adminButton.AutoSize = true;
+            adminButton.MinimumSize = new Size(130, 32);
+            adminButton.Visible = !installMode;
+            adminButton.Click += delegate { OpenAdmin(); };
             buttons.Controls.Add(close);
             buttons.Controls.Add(action);
+            buttons.Controls.Add(adminButton);
             layout.Controls.Add(buttons);
 
             FormClosing += (s, e) =>
@@ -234,13 +255,24 @@ namespace PopaiMohoTools
             {
                 if (MessageBox.Show(this, "\"" + outDir + "\" already has files. Replace the installer in it?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             }
+            string password = Prompt.AdminPassword(this, false);
+            if (password == null) return;
             busy = true;
             action.Enabled = browse.Enabled = folder.Enabled = false;
             var t = new Thread(() =>
             {
                 try
                 {
-                    Packer.Write(plan, outDir, Progress);
+                    Ui(() => status.Text = "Getting the package key from the key server…");
+                    byte[] secret;
+                    try { secret = Licence.AdminSecret(password); }
+                    catch (LicenceException ex)
+                    {
+                        if (ex.Message.Contains("Wrong admin password")) Licence.ForgetPassword();
+                        throw;
+                    }
+                    Licence.SetCatalog(password, plan.Catalog);
+                    Packer.Write(plan, outDir, secret, Progress);
                     File.Copy(Application.ExecutablePath, Path.Combine(outDir, InstallerExeName), true);
                     File.WriteAllText(Path.Combine(outDir, "READ ME.txt"), ReadMe(plan), new UTF8Encoding(false));
                     var parts = Directory.GetFiles(outDir, Pak.BaseName + ".0*").Length;
@@ -268,6 +300,13 @@ namespace PopaiMohoTools
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        void OpenAdmin()
+        {
+            string password = Prompt.AdminPassword(this, false);
+            if (password == null) return;
+            using (var w = new AdminWindow(password)) w.ShowDialog(this);
         }
 
         static string ReadMe(PackPlan p)
@@ -324,11 +363,12 @@ namespace PopaiMohoTools
         {
             info = i;
             var sb = new StringBuilder();
-            sb.AppendLine("This will install:");
+            sb.AppendLine(i.NeedsKey ? "This installer has these tools. Your key decides which of them you get:" : "This will install:");
             foreach (var t in i.Tools) sb.AppendLine("   • " + t);
             sb.AppendLine();
-            sb.AppendLine("The lipsync AI goes into " + Installer.EngineRoot());
-            sb.AppendLine("Space needed: about " + FormatSize(i.EngineBytes + i.ScriptBytes) + ".");
+            sb.AppendLine("The lipsync AI (if your key includes Popai AI LipSync) goes into " + Installer.EngineRoot());
+            sb.AppendLine("Space needed: up to " + FormatSize(i.EngineBytes + i.ScriptBytes) + ".");
+            keyLabel.Visible = keyBox.Visible = i.NeedsKey;
             if (folder.Text.Length == 0)
             {
                 sb.AppendLine();
@@ -345,8 +385,24 @@ namespace PopaiMohoTools
                 overrides.Enabled = overridesOk;
             }
             else overrides.Visible = false;
-            status.Text = "Ready. Close Moho before installing.";
+            status.Text = i.NeedsKey ? "Type your key, close Moho, then click Install." : "Ready. Close Moho before installing.";
             action.Enabled = true;
+        }
+
+        string Describe(Redeemed key)
+        {
+            var sb = new StringBuilder();
+            var included = info.Catalog.Where(kv => InstallInfo.Allowed(key == null ? null : key.Tools, kv.Key)).ToList();
+            var excluded = info.Catalog.Except(included).ToList();
+            sb.AppendLine("Your key unlocks:");
+            foreach (var kv in included) sb.AppendLine("   ✓ " + kv.Value);
+            if (excluded.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Not included in your key (ask Popai Studio if you need them):");
+                foreach (var kv in excluded) sb.AppendLine("   ✗ " + kv.Value);
+            }
+            return sb.ToString();
         }
 
         void StartInstall()
@@ -364,23 +420,66 @@ namespace PopaiMohoTools
             {
                 if (MessageBox.Show(this, "Moho is open. Save your work and close Moho, then click Retry.", Text, MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) != DialogResult.Retry) return;
             }
-            long need = info.EngineBytes + info.ScriptBytes + (300L << 20);
+            string key = null;
+            if (info.NeedsKey)
+            {
+                key = Licence.Normalise(keyBox.Text);
+                if (key == null)
+                {
+                    MessageBox.Show(this, "Type your Popai key first. It looks like POPAI-ABCD-EFGH-JKLM-NPQR.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    keyBox.Focus();
+                    return;
+                }
+                keyBox.Text = key;
+            }
+            busy = true;
+            action.Enabled = browse.Enabled = folder.Enabled = overrides.Enabled = keyBox.Enabled = false;
+            status.Text = "Checking your key…";
+            var check = new Thread(() =>
+            {
+                Redeemed redeemed = null;
+                string problem = null;
+                try { if (key != null) redeemed = Licence.Redeem(key); }
+                catch (Exception ex) { problem = ex.Message; }
+                Ui(() =>
+                {
+                    busy = false;
+                    if (problem != null)
+                    {
+                        status.Text = problem;
+                        MessageBox.Show(this, problem, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        action.Enabled = browse.Enabled = folder.Enabled = keyBox.Enabled = true;
+                        overrides.Enabled = overrides.Text.StartsWith("Also");
+                        return;
+                    }
+                    details.Text = Describe(redeemed);
+                    ContinueInstall(content, redeemed);
+                });
+            });
+            check.IsBackground = true;
+            check.Start();
+        }
+
+        void ContinueInstall(string content, Redeemed key)
+        {
+            HashSet<string> tools = key == null ? null : key.Tools;
+            long need = (Installer.WantsEngine(info, tools) ? info.EngineBytes : 0) + info.ScriptBytes + (300L << 20);
             if (FreeSpace(Installer.EngineRoot()) < need)
             {
                 MessageBox.Show(this, "There is not enough free space on drive " + Path.GetPathRoot(Installer.EngineRoot()) + ". About " + FormatSize(need) + " is needed.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                action.Enabled = browse.Enabled = folder.Enabled = keyBox.Enabled = true;
                 return;
             }
             busy = true;
-            action.Enabled = browse.Enabled = folder.Enabled = overrides.Enabled = false;
             bool withOverrides = overrides.Visible && overrides.Checked;
             var log = new StringBuilder();
             var t = new Thread(() =>
             {
                 try
                 {
-                    Installer.Run(exeDir, info, content, withOverrides, Progress, s => log.AppendLine(s));
+                    Installer.Run(exeDir, info, key == null ? null : key.Secret, tools, content, withOverrides, Progress, s => log.AppendLine(s));
                     string engineProblem = null;
-                    if (info.EngineBytes > 0)
+                    if (Installer.WantsEngine(info, tools))
                     {
                         Ui(() => status.Text = "Checking that the lipsync AI starts…");
                         engineProblem = Installer.TestEngine();
@@ -392,8 +491,8 @@ namespace PopaiMohoTools
                         if (engineProblem == null)
                         {
                             status.Text = "Installed.";
-                            details.Text = "Installed.\r\n\r\n" + log + "\r\nStart Moho to use the tools: the Popai and Lighting sections of the Tools panel, " +
-                                           "Popai Camera under Camera, and the Popai items in the Scripts menu (Sound > Popai AI LipSync…).";
+                            details.Text = "Installed.\r\n\r\n" + Describe(key) + "\r\n" + log + "\r\nStart Moho to use them: the Tools panel (Popai and Lighting sections, " +
+                                           "Popai Camera under Camera) and the Scripts menu.";
                             MessageBox.Show(this, "Popai Moho Tools are installed. Start Moho to use them.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                         }
                         else
@@ -411,7 +510,7 @@ namespace PopaiMohoTools
                         busy = false;
                         status.Text = "Stopped.";
                         MessageBox.Show(this, "Installing failed:\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        action.Enabled = browse.Enabled = folder.Enabled = true;
+                        action.Enabled = browse.Enabled = folder.Enabled = keyBox.Enabled = true;
                     });
                 }
             });

@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace PopaiMohoTools
@@ -169,6 +170,64 @@ namespace PopaiMohoTools
                 if (n <= 0) throw new EndOfStreamException("The package is incomplete. Copy all of its PopaiMohoTools.pak parts again.");
                 got += n;
             }
+        }
+
+        public const string EncryptedMagic = "POPAIENC";
+        public const string MetaFile = "PopaiMohoTools.meta";
+
+        static SymmetricAlgorithm Cipher(byte[] secret, byte[] iv)
+        {
+            var aes = Aes.Create();
+            aes.KeySize = 256;
+            aes.Mode = CipherMode.CBC;
+            aes.Padding = PaddingMode.PKCS7;
+            aes.Key = secret;
+            aes.IV = iv;
+            return aes;
+        }
+
+        /// <summary>Starts an encrypted package on <paramref name="raw"/>; write the package into the returned stream.</summary>
+        public static Stream Encrypt(Stream raw, byte[] secret)
+        {
+            var iv = new byte[16];
+            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(iv);
+            var magic = Encoding.ASCII.GetBytes(EncryptedMagic);
+            raw.Write(magic, 0, magic.Length);
+            raw.Write(iv, 0, iv.Length);
+            return new CryptoStream(raw, Cipher(secret, iv).CreateEncryptor(), CryptoStreamMode.Write);
+        }
+
+        /// <summary>True when the package needs a key (the first bytes say so).</summary>
+        public static bool IsEncrypted(List<string> parts)
+        {
+            if (parts.Count == 0) return false;
+            var b = new byte[8];
+            using (var f = File.OpenRead(parts[0])) if (f.Read(b, 0, 8) != 8) return false;
+            return Encoding.ASCII.GetString(b) == EncryptedMagic;
+        }
+
+        /// <summary>Opens the package for reading: decrypts it when it is encrypted.</summary>
+        public static Stream Open(PartReader raw, byte[] secret)
+        {
+            var magic = new byte[8];
+            ReadFully(raw, magic, 8);
+            string m = Encoding.ASCII.GetString(magic);
+            Stream s;
+            if (m == EncryptedMagic)
+            {
+                if (secret == null) throw new InvalidDataException("This package needs a licence key.");
+                var iv = new byte[16];
+                ReadFully(raw, iv, 16);
+                s = new CryptoStream(raw, Cipher(secret, iv).CreateDecryptor(), CryptoStreamMode.Read);
+                var inner = new byte[8];
+                try { ReadFully(s, inner, 8); }
+                catch (CryptographicException) { inner = new byte[8]; }
+                if (Encoding.ASCII.GetString(inner) != Magic)
+                    throw new InvalidDataException("This installer was made with a different package key than the key server has now. Make the installer again.");
+                return s;
+            }
+            if (m != Magic) throw new InvalidDataException("This is not a Popai Moho Tools package.");
+            return raw;
         }
 
         public static void WriteHeader(Stream s)
